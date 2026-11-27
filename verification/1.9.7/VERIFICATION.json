@@ -1,0 +1,46 @@
+{
+  "version": "1.9.7",
+  "run_id": "20261127T192728Z-c899154adbe2",
+  "source_hash": "677101ad9d4923d95f452f9b91c0b027ce9ef47fcbd5b629abb4c28b62452b2f",
+  "artifacts": {
+    "ИИКона": "04ea1450f15b8df769256227a1412cdfd9ff8255666c6c9f9ffaf49eb94512df",
+    "Тесты": "bd7f81a64b6fb8eecd8a0f9a3588105982245ba6b766d6090209162ca1326943"
+  },
+  "tests": {
+    "total": 1178,
+    "failed": 0,
+    "skipped": 0,
+    "runner": "EDT/YAxUnit"
+  },
+  "roles": [
+    {
+      "profile": "a",
+      "passed": 35
+    },
+    {
+      "profile": "b",
+      "passed": 35
+    },
+    {
+      "profile": "viewer",
+      "passed": 35
+    }
+  ],
+  "local_personal_data_preview": {
+    "passed": 11
+  },
+  "sonar": {
+    "gate": "OK",
+    "open_issues": 0,
+    "analysis_id": "AaIefgnLdPZq2gVTJvK5"
+  },
+  "product_bsl_verified": 94,
+  "native_compiler": {
+    "product": true,
+    "independent_vendor_bsp": "3.1.11.466"
+  },
+  "data_preservation": {
+    "tables": 29,
+    "verified": true
+  }
+}

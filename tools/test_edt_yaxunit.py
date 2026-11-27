@@ -10,6 +10,18 @@ from yaxunit_startup_guard import execution_started
 
 
 class LaunchTests(unittest.TestCase):
+    def test_runner_contract_is_read_from_compact_edt_help(self):
+        mcp = Mock()
+        mcp.api._post.return_value = ({"result": {"tools": [{"name": "edt.help"}]}}, None)
+        schema = {"type": "object", "properties": {"project_name": {"type": "string"},
+                  "tests": {"type": "array"}, "expected_contexts": {"type": "object"},
+                  "allow_all_tests": {"type": "boolean"}}}
+        mcp.call.return_value = {"contract": {"inputSchema": schema}}
+        edt.Mcp.require_runner(mcp)
+        mcp.call.assert_called_once_with("edt.help", {"args": {"action": "contract", "op": "run_yaxunit_tests"}})
+        mcp.receipt.record.assert_called_once_with(
+            "native-runner-contract", {"tool": "run_yaxunit_tests", "schema": schema})
+
     def test_cli_cache_reset_is_refused_before_native_delivery(self):
         for value in (True, 1, None, 'true'):
             with self.subTest(value=value):

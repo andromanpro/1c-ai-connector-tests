@@ -82,7 +82,10 @@ class Mcp:
         require('error' not in body,'Cannot inspect installed MCP schema')
         items=body.get('result',{}).get('tools',[])
         schema=next((x.get('inputSchema',{}) for x in items if x.get('name')=='run_yaxunit_tests'),None)
-        if schema is None:
+        if schema is None and any(item.get('name') == 'edt.help' for item in items):
+            guide = self.call('edt.help', {'args': {'action': 'contract', 'op': 'run_yaxunit_tests'}})
+            schema = guide.get('contract', {}).get('inputSchema')
+        elif schema is None:
             guide=self.call('discover_tools',{'tool_name':'run_yaxunit_tests'})
             def find(value):
                 if isinstance(value,dict):
