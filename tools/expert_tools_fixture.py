@@ -22,6 +22,20 @@ def local_expert_fixture():
                 event["checks"].append({"label":label,"passed":bool(value)})
                 if not value:raise AssertionError(label)
             try:
+                if scenario == "chat-context-google-docx":
+                    check(self.path.endswith("/expert-test-chat-context:generateContent"), "google_synthetic_path")
+                    parts = payload["contents"][-1]["parts"]
+                    check(len(parts) == 1 and set(parts[0]) == {"text"}, "google_text_only")
+                    doc = parts[0]["text"]
+                    check("GeminiAttachmentMarker732" in doc and "Тест.docx" in doc, "google_docx_content")
+                    wire = json.dumps(payload, ensure_ascii=False)
+                    check("preview.person@example.org" not in wire, "google_masked")
+                    check("UEsDB" not in wire and "inline_data" not in wire, "google_no_original_file")
+                    answer = {"role": "model", "parts": [{"text": "GEMINI_DOCX_OK"}]}
+                    self.send_json(200, {"candidates": [{"content": answer, "finishReason": "STOP"}],
+                                         "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 2,
+                                                           "totalTokenCount": 12}})
+                    return
                 check(str(payload.get("model","")).startswith("expert-test-"),"synthetic_model_only")
                 messages=payload.get("messages",[])
                 tools=payload.get("tools",[])

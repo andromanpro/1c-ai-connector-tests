@@ -16,7 +16,8 @@ def runner_arguments(project, plan, timeout):
     verified.registered_test_filter(plan['tests'])
     require(type(timeout) is int and timeout>0, 'Positive timeout required')
     return {'project_name':project,'tests':list(plan['tests']),
-            'expected_contexts':dict(plan['test_contexts']),'timeout_s':timeout}
+            'expected_contexts':dict(plan['test_contexts']),'timeout_s':timeout,
+            'startup_timeout_s':min(timeout, 240)}
 
 
 def validate_runner_schema(schema):
@@ -73,6 +74,9 @@ class Mcp:
         except ValueError: value={'text':text}
         self.receipt.record(record,{'tool':name,'result':sanitize(value),
                              'rpc_error':sanitize(body.get('error'))})
+        error = body.get('error') or {}
+        if str(error.get('message', '')).startswith('No EDT response within '):
+            raise McpReadTimeout('MCP response timed out: '+name+'; inspect saved request')
         require('error' not in body and (accept_failure or not body.get('result',{}).get('isError')),
                 'EDT operation failed: '+name+'; inspect its saved receipt')
         return value
@@ -127,6 +131,54 @@ class CompletedEdtRun:
     def poll(self):return self.returncode
 
 
+def is_edt_designer_parent(parent, expected_pid):
+    if parent is None or parent.pid != expected_pid:
+        return False
+    if parent.name().casefold() == "1cedt.exe":
+        return True
+    if parent.name().casefold() not in {"java.exe", "javaw.exe"}:
+        return False
+
+    # The packaged Windows launcher starts Eclipse in the bundled JVM.
+    launcher = parent.parent()
+    if launcher is None or launcher.name().casefold() != "1cedt.exe":
+        return False
+    launcher_path = Path(launcher.exe()).resolve()
+    if launcher_path.parent.name.casefold() != "edt":
+        return False
+    java_bin = launcher_path.parent.parent / "java" / "bin"
+    expected_executable = java_bin / parent.name()
+    return Path(parent.exe()).resolve() == expected_executable.resolve()
+
+
+def edt_process_inventory(mcp):
+    import psutil
+    vanished = set()
+    for attempt in range(6):
+        try:
+            inventory = mcp.call("get_1c_processes", {}, accept_failure=True, http_timeout=25)
+        except McpReadTimeout:
+            if attempt >= 2:
+                raise
+            time.sleep(0.5 * (attempt + 1))
+            continue
+        if inventory.get("status") != "error" and isinstance(inventory.get("data"), dict):
+            return inventory["data"]
+        # CIM may observe several short-lived processes exiting during extension delivery.
+        # Only a fresh complete inventory can prove ownership of the Designer session.
+        can_retry = inventory.get("error_code") == "PROCESS_INSPECTION_FAILED" and inventory.get("recoverable") is True
+        match = re.fullmatch(r"Windows process inventory has no command line for PID ([1-9][0-9]*)",
+                             str(inventory.get("message", "")))
+        if can_retry and match:
+            pid = int(match.group(1))
+            if not psutil.pid_exists(pid):
+                vanished.add(pid)
+        transient = match and len(vanished) == attempt + 1
+        require(can_retry and (attempt < 2 or (transient and attempt < 5)),
+                "Cannot verify current EDT processes; inspect the saved inventory receipt")
+        time.sleep(0.5 * (attempt + 1))
+
+
 def edt_agent_provider(mcp,config):
     def provide(text):
         from runtime_session_guard import session_rows
@@ -135,7 +187,10 @@ def edt_agent_provider(mcp,config):
         if not designers:return []
         require(len(designers)==1,'Multiple Designer sessions; inspect ownership')
         target=verified.launch_argument(config['connection']).casefold()
-        data=mcp.call('get_1c_processes',{}).get('data',{})
+        # EDT may write the default localhost cluster port explicitly in the Designer command.
+        target=target.replace('/slocalhost:1541\\','/slocalhost\\',1)
+        target_arguments={target,target.replace('/slocalhost\\','/slocalhost:1541\\',1)}
+        data=edt_process_inventory(mcp)
         candidates=[]
         for item in data.get('processes',[]):
             if item.get('process_type')!='designer_session':continue
@@ -148,10 +203,9 @@ def edt_agent_provider(mcp,config):
                     if arg.casefold() in ('/s','/f') and index+1<len(args):
                         normalized.append((arg+args[index+1]).casefold());index+=2
                     else:normalized.append(arg.casefold());index+=1
-                if target not in normalized:continue
+                if target_arguments.isdisjoint(normalized):continue
                 parent=process.parent()
-                require('/agentmode' in normalized and parent is not None
-                        and parent.name().casefold()=='1cedt.exe' and parent.pid==item['ppid'],
+                require('/agentmode' in normalized and is_edt_designer_parent(parent, item['ppid']),
                         'Target Designer is not the current EDT agent')
                 candidates.append({'pid':process.pid,'created_at':process.create_time(),
                                    'parent_pid':parent.pid,'native_parent_verified':True,'agent_mode':True})

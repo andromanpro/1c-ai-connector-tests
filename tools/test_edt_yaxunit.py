@@ -22,6 +22,93 @@ class LaunchTests(unittest.TestCase):
         mcp.receipt.record.assert_called_once_with(
             "native-runner-contract", {"tool": "run_yaxunit_tests", "schema": schema})
 
+    def test_edt_inventory_retries_only_recoverable_process_race(self):
+        failure = {"status": "error", "error_code": "PROCESS_INSPECTION_FAILED", "recoverable": True}
+        processes = {"processes": [{"pid": 123}]}
+        mcp = Mock()
+        mcp.call.side_effect = [failure, {"status": "ok", "data": processes}]
+        with patch.object(edt.time, "sleep"):
+            self.assertEqual(edt.edt_process_inventory(mcp), processes)
+        self.assertEqual(mcp.call.call_count, 2)
+
+        mcp.reset_mock()
+        mcp.call.side_effect = [failure] * 3
+        with patch.object(edt.time, "sleep"), self.assertRaises(VerificationError):
+            edt.edt_process_inventory(mcp)
+        self.assertEqual(mcp.call.call_count, 3)
+
+        mcp.reset_mock()
+        mcp.call.side_effect = [{**failure, "recoverable": False}]
+        with self.assertRaises(VerificationError):
+            edt.edt_process_inventory(mcp)
+        self.assertEqual(mcp.call.call_count, 1)
+
+    def test_inventory_recovers_only_after_a_complete_new_read(self):
+        def vanished(pid):
+            return {"status": "error", "error_code": "PROCESS_INSPECTION_FAILED", "recoverable": True,
+                    "message": f"Windows process inventory has no command line for PID {pid}"}
+
+        mcp = Mock()
+        failed = [vanished(pid) for pid in (11692, 1656, 23124)]
+        live = {"processes": [{"pid": 88}]}
+        with patch.object(edt.time, "sleep"), patch("psutil.pid_exists", return_value=False):
+            mcp.call.side_effect = failed + [{"status": "ok", "data": live}]
+            self.assertEqual(edt.edt_process_inventory(mcp), live)
+            self.assertEqual(mcp.call.call_count, 4)
+            self.assertTrue(all(call.args == ("get_1c_processes", {}) for call in mcp.call.call_args_list))
+
+            mcp.reset_mock()
+            mcp.call.side_effect = [vanished(77)] * 12
+            with self.assertRaises(VerificationError):
+                edt.edt_process_inventory(mcp)
+            self.assertEqual(mcp.call.call_count, 3)
+
+            mcp.reset_mock()
+            mcp.call.side_effect = [vanished(pid) for pid in range(10, 22)]
+            with self.assertRaises(VerificationError):
+                edt.edt_process_inventory(mcp)
+            self.assertEqual(mcp.call.call_count, 6)
+
+        with patch.object(edt.time, "sleep"), patch("psutil.pid_exists", return_value=True):
+            mcp.reset_mock()
+            mcp.call.side_effect = failed + [{"status": "ok", "data": live}]
+            with self.assertRaises(VerificationError):
+                edt.edt_process_inventory(mcp)
+            self.assertEqual(mcp.call.call_count, 3)
+
+    def test_edt_inventory_retries_read_timeout(self):
+        timeout = edt.McpReadTimeout("inventory read timed out")
+        mcp = Mock()
+        mcp.call.side_effect = [timeout, {"data": {"processes": []}}]
+        with patch.object(edt.time, "sleep"):
+            self.assertEqual(edt.edt_process_inventory(mcp), {"processes": []})
+        self.assertEqual(mcp.call.call_count, 2)
+        self.assertTrue(all(call.args == ("get_1c_processes", {}) for call in mcp.call.call_args_list))
+
+        mcp.reset_mock()
+        mcp.call.side_effect = [timeout] * 3
+        with patch.object(edt.time, "sleep"), self.assertRaises(edt.McpReadTimeout):
+            edt.edt_process_inventory(mcp)
+        self.assertEqual(mcp.call.call_count, 3)
+
+    def test_edt_designer_parent_requires_matching_native_launcher_or_its_bundled_jvm(self):
+        launcher = Mock(pid=101)
+        launcher.name.return_value = "1cedt.exe"
+        launcher.exe.return_value = str(Path.cwd() / "distribution/edt/1cedt.exe")
+        worker = Mock(pid=102)
+        worker.name.return_value = "javaw.exe"
+        worker.exe.return_value = str(Path.cwd() / "distribution/java/bin/javaw.exe")
+        worker.parent.return_value = launcher
+
+        self.assertTrue(edt.is_edt_designer_parent(launcher, 101))
+        self.assertTrue(edt.is_edt_designer_parent(worker, 102))
+        self.assertFalse(edt.is_edt_designer_parent(worker, 103))
+        worker.exe.return_value = str(Path.cwd() / "foreign/java/bin/javaw.exe")
+        self.assertFalse(edt.is_edt_designer_parent(worker, 102))
+        worker.exe.return_value = str(Path.cwd() / "distribution/java/bin/javaw.exe")
+        worker.parent.return_value = None
+        self.assertFalse(edt.is_edt_designer_parent(worker, 102))
+
     def test_cli_cache_reset_is_refused_before_native_delivery(self):
         for value in (True, 1, None, 'true'):
             with self.subTest(value=value):
@@ -36,7 +123,10 @@ class LaunchTests(unittest.TestCase):
     def test_request_has_no_client_commands_or_file_arguments(self):
         plan={"tests":["Тесты.Проверка"],"test_contexts":{"Тесты.Проверка":"Сервер"}}
         args=edt.runner_arguments("Проект",plan,600)
-        self.assertEqual(set(args),{"project_name","tests","expected_contexts","timeout_s"})
+        self.assertEqual(set(args),{"project_name","tests","expected_contexts","timeout_s","startup_timeout_s"})
+        self.assertEqual(args["startup_timeout_s"], 240)
+        self.assertEqual(edt.runner_arguments("Проект",plan,32)["startup_timeout_s"], 32)
+        self.assertEqual(args["timeout_s"], 600)
         self.assertNotIn("RunUnitTests",repr(args))
         self.assertNotIn("/C",repr(args))
 
@@ -117,10 +207,10 @@ class LaunchTests(unittest.TestCase):
 class AgentProcessProofTests(unittest.TestCase):
     def setUp(self):
         import socket
-        self.config = {'connection': 'Srvr="localhost";Ref="iikona_perf_20261011";'}
+        self.config = {'connection': 'Srvr="localhost";Ref="example_test_db";'}
         self.rows = 'session : session-id\napp-id : Designer\nhost : ' + socket.gethostname() + '\n'
         self.target = Mock(pid=123)
-        self.target.cmdline.return_value = ['1cv8.exe', 'DESIGNER', '/Slocalhost\\iikona_perf_20261011', '/AgentMode']
+        self.target.cmdline.return_value = ['1cv8.exe', 'DESIGNER', '/Slocalhost\\example_test_db', '/AgentMode']
         self.target.create_time.return_value = 1000
         self.parent = Mock(pid=456)
         self.parent.name.return_value = '1cedt.exe'
@@ -131,6 +221,19 @@ class AgentProcessProofTests(unittest.TestCase):
         mcp = Mock()
         mcp.call.return_value = {'data': {'processes': items}}
         return edt.edt_agent_provider(mcp, self.config)(self.rows)
+
+    def test_explicit_default_port_matches_local_regression_designer(self):
+        self.target.cmdline.return_value = ['1cv8.exe', 'DESIGNER', '/S',
+                                             'localhost:1541\\example_test_db', '/AgentMode']
+        with patch('psutil.Process', return_value=self.target):
+            self.assertEqual(self.proof([self.item])[0]['pid'], 123)
+
+    def test_nondefault_port_is_not_the_verified_local_designer(self):
+        self.target.cmdline.return_value = ['1cv8.exe', 'DESIGNER', '/S',
+                                             'localhost:1542\\example_test_db', '/AgentMode']
+        with patch('psutil.Process', return_value=self.target):
+            with self.assertRaisesRegex(VerificationError, 'No unambiguous EDT agent'):
+                self.proof([self.item])
 
     def test_disappeared_foreign_process_does_not_break_target_proof(self):
         import psutil

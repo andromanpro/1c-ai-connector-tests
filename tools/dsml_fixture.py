@@ -258,9 +258,10 @@ def local_reproduction_fixture(folder, enabled=True):
                 status, response = 500, {"error": {"message": str(error)}}
                 event["fixture_error"] = str(error)
             event.update(response_status=status, response=response)
+            # The context manager writes the full journal when the run finishes,
+            # including failed runs. HTTP replies must not wait for filesystem I/O.
             with lock:
                 events.append(event)
-                save()
             raw = json.dumps(response, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -281,7 +282,8 @@ def local_reproduction_fixture(folder, enabled=True):
         thread.join(5)
         if thread.is_alive():
             raise RuntimeError("Reproduction HTTP server did not stop")
-        save()
+        with lock:
+            save()
 
 
 def require_clean_dsml_events(events):

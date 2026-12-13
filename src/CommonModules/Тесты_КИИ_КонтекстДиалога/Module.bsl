@@ -18,6 +18,10 @@
 	ЮТТесты.ДобавитьСерверныйТест("Контекст_HTTP_ЖурналРаундов").ВТранзакции();
 	ЮТТесты.ДобавитьСерверныйТест("Контекст_HTTP_ОшибкаСвязанаСДиалогом").ВТранзакции();
 	ЮТТесты.ДобавитьСерверныйТест("Контекст_HTTP_DOCXНеЛомаетДругуюБеседу").ВТранзакции();
+	ЮТТесты.ДобавитьСерверныйТест("Контекст_Google_DOCXПередаетТекст").ВТранзакции();
+	ЮТТесты.ДобавитьСерверныйТест("Контекст_Google_DOCXИPDFСохраняютПорядок").ВТранзакции();
+	ЮТТесты.ДобавитьСерверныйТест("Контекст_Google_ОтправкаDOCXПослеПросмотра").ВТранзакции();
+	ЮТТесты.ДобавитьСерверныйТест("Контекст_Google_ПоврежденныйDOCXПроситPDFИлиTXT");
 	ЮТТесты.ДобавитьСерверныйТест("Контекст_JSON_ДвоичныеПредставления");
 	ЮТТесты.ДобавитьСерверныйТест("Контекст_JSON_СтандартныйКонтракт");
 	ЮТТесты.ДобавитьСерверныйТест("Контекст_ЧужойДиалогНеЧитается").ВТранзакции();
@@ -273,6 +277,135 @@
 	ЮТест.ОжидаетЧто(КИИ_КоннекторИИОбщий).Метод("ЗначениеВСтрокуJSON").Параметр("текст").Параметр("unknown")
 		.ВыбрасываетИсключение("Неизвестное представление");
 КонецПроцедуры
+
+Процедура Контекст_Google_DOCXИPDFСохраняютПорядок() Экспорт
+	Вопрос = КИИ_КоннекторИИ.ПостроитьКонтентТекст("Разбери документы");
+	ДанныеФайла = СинтетическийДокументWordДляGemini();
+	MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+	Первый = КИИ_КоннекторИИ.ПостроитьКонтентДокументДанные(ДанныеФайла, MIME, "Условие.docx");
+	Второй = КИИ_КоннекторИИ.ПостроитьКонтентДокументДанные(ДанныеФайла, MIME, "Решение.docx");
+	ДанныеPDF = Base64Значение("JVBERi0xLjQK");
+	ДокументPDF = КИИ_КоннекторИИ.ПостроитьКонтентДокументДанные(ДанныеPDF, "application/pdf", "Схема.pdf");
+	Вход = Новый Массив;
+	Вход.Добавить(Вопрос);
+	Вход.Добавить(Первый);
+	Вход.Добавить(ДокументPDF);
+	Вход.Добавить(Второй);
+	Итог = КИИ_КоннекторGoogle.ПодготовитьДокументыЧата(Вход);
+	ЮТест.ОжидаетЧто(Итог.Количество()).Равно(4);
+	ЮТест.ОжидаетЧто(Итог[0].Текст).Равно("Разбери документы");
+	ЮТест.ОжидаетЧто(СтрНайти(Итог[1].Текст, "Условие.docx") > 0).Равно(Истина);
+	ЮТест.ОжидаетЧто(Итог[2].Тип).Равно("document");
+	ЮТест.ОжидаетЧто(Итог[2].MIME).Равно("application/pdf");
+	ЮТест.ОжидаетЧто(Base64Строка(Итог[2].ДвоичныеДанные)).Равно(Base64Строка(ДанныеPDF));
+	ЮТест.ОжидаетЧто(СтрНайти(Итог[3].Текст, "Решение.docx") > 0).Равно(Истина);
+	ЮТест.ОжидаетЧто(Вход[1].Тип).Равно("document");
+	ЮТест.ОжидаетЧто(Вход[3].Тип).Равно("document");
+КонецПроцедуры
+
+Процедура Контекст_Google_ОтправкаDOCXПослеПросмотра() Экспорт
+	Данные = ДанныеЗапроса("chat-context-google-docx", Истина);
+	СсылкаМодели = ОбщегоНазначения.ЗначениеРеквизитаОбъекта(Данные.Эксперт, "Модель");
+	Модель = СсылкаМодели.ПолучитьОбъект();
+	Модель.ТипФорматаAPI = Перечисления.КИИ_ТипыФорматовAPI.Google;
+	Модель.АдресЗапроса = "/chat-context-google-docx/v1beta/models/expert-test-chat-context:generateContent";
+	Модель.Записать();
+	ДанныеФайла = СинтетическийДокументWordДляGemini();
+	MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+	Документ = КИИ_КоннекторИИ.ПостроитьКонтентДокументДанные(ДанныеФайла, MIME, "Тест.docx");
+	Данные.Вложения.Добавить(Документ);
+	Параметры = ПараметрыЗапроса();
+	Попытка
+		Просмотр = КИИ_КонтекстДиалога.ВыполнитьОперацию(Данные, Параметры, "Просмотр");
+		ЮТест.ОжидаетЧто(Просмотр.Представление.Готово).Равно(Истина);
+		Итог = КИИ_КонтекстДиалога.ВыполнитьОперацию(Данные, Параметры, "Отправка");
+		ЮТест.ОжидаетЧто(Итог.Ответ.ЭтоОшибка, Итог.Ответ.ТекстОшибки).Равно(Ложь);
+		ЮТест.ОжидаетЧто(Итог.Ответ.ТекстОтвета).Равно("GEMINI_DOCX_OK");
+		ЮТест.ОжидаетЧто(Данные.Вложения[0].Тип).Равно("document");
+	Исключение
+		УдалитьИзВременногоХранилища(Параметры.АдресПодготовки);
+		ВызватьИсключение;
+	КонецПопытки;
+	УдалитьИзВременногоХранилища(Параметры.АдресПодготовки);
+КонецПроцедуры
+
+Процедура Контекст_Google_DOCXПередаетТекст() Экспорт
+
+	Данные = ДанныеЗапроса("chat-context-google-docx", Истина);
+	СсылкаМодели = ОбщегоНазначения.ЗначениеРеквизитаОбъекта(Данные.Эксперт, "Модель");
+	Модель = СсылкаМодели.ПолучитьОбъект();
+	Модель.ТипФорматаAPI = Перечисления.КИИ_ТипыФорматовAPI.Google;
+	Модель.Записать();
+	ДанныеФайла = СинтетическийДокументWordДляGemini();
+	MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+	Документ = КИИ_КоннекторИИ.ПостроитьКонтентДокументДанные(ДанныеФайла, MIME, "Тест.docx");
+	Данные.Вложения.Добавить(Документ);
+	Параметры = ПараметрыЗапроса();
+	Попытка
+		Просмотр = КИИ_КонтекстДиалога.ВыполнитьОперацию(Данные, Параметры, "Просмотр");
+		ЮТест.ОжидаетЧто(Просмотр.Представление.Готово, Просмотр.Представление.Статус).Равно(Истина);
+		ЮТест.ОжидаетЧто(СтрНайти(Просмотр.Представление.Вопрос, "GeminiAttachmentMarker732") > 0).Равно(Истина);
+		ЮТест.ОжидаетЧто(СтрНайти(Просмотр.Представление.Вопрос, "preview.person@example.org")).Равно(0);
+
+		Пакет = ПолучитьИзВременногоХранилища(Параметры.АдресПодготовки);
+		ПодготовленныйКонтент = Пакет.Промпт.ПользовательскийПромпт;
+		ТекстДокумента = ПодготовленныйКонтент[ПодготовленныйКонтент.Количество() - 1];
+		ЮТест.ОжидаетЧто(ТекстДокумента.Тип).Равно("text");
+		ЮТест.ОжидаетЧто(СтрНайти(ТекстДокумента.Текст, "Тест.docx") > 0).Равно(Истина);
+		ЮТест.ОжидаетЧто(Документ.Тип).Равно("document");
+
+		ПараметрыМодели = КИИ_КоннекторИИ.ПараметрыМодели(СсылкаМодели);
+		Запрос = КИИ_КоннекторИИ.СформироватьЗапросДляТестов(ПараметрыМодели, Пакет.Промпт);
+		Содержания = Запрос.ТелоЗапроса.contents;
+		Сообщение = Содержания[Содержания.Количество() - 1];
+		ЧастьДокумента = Сообщение.parts[Сообщение.parts.Количество() - 1];
+		ЮТест.ОжидаетЧто(ЧастьДокумента.text).Равно(Просмотр.Представление.Вопрос);
+		ЮТест.ОжидаетЧто(ЧастьДокумента.Свойство("inline_data")).Равно(Ложь);
+	Исключение
+		УдалитьИзВременногоХранилища(Параметры.АдресПодготовки);
+		ВызватьИсключение;
+	КонецПопытки;
+	УдалитьИзВременногоХранилища(Параметры.АдресПодготовки);
+
+КонецПроцедуры
+
+Процедура Контекст_Google_ПоврежденныйDOCXПроситPDFИлиTXT() Экспорт
+
+	ДанныеФайла = Base64Значение("Tk9ULURPQ1g=");
+	MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+	Документ = КИИ_КоннекторИИ.ПостроитьКонтентДокументДанные(ДанныеФайла, MIME, "Тест.docx");
+	Контент = Новый Массив;
+	Контент.Добавить(Документ);
+	ЮТест.ОжидаетЧто(КИИ_КоннекторGoogle).Метод("ПодготовитьДокументыЧата").Параметр(Контент).ВыбрасываетИсключение(
+		"PDF или TXT");
+
+КонецПроцедуры
+
+Функция СинтетическийДокументWordДляGemini()
+	ТекстДанных = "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";
+	Результат = Base64Значение(ТекстДанных);
+	Возврат Результат;
+КонецФункции
 
 Процедура Контекст_HTTP_DOCXНеЛомаетДругуюБеседу() Экспорт
 	ДанныеА = ДанныеЗапроса("chat-context-plain");
