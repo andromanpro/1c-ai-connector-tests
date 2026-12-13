@@ -1,26 +1,27 @@
 # ИИкона · Тесты
 
-[Результаты 1.9.8](verification/1.9.8/README.md) · [Отчёт JUnit](verification/1.9.8/junit.xml) · [Проверенный запуск через EDT](tools/README-verified-edt.md) · [Все версии](verification/README.md)
+[Результаты 1.9.9](verification/1.9.9/README.md) · [Отчёт JUnit](verification/1.9.9/junit.xml) · [Проверенный запуск через EDT](tools/README-verified-edt.md) · [Все версии](verification/README.md)
 
-## Проверка продукта 1.9.8
+## Проверка продукта 1.9.9
 
 | Что проверяли | Результат |
 | --- | --- |
-| EDT и YAxUnit | 1 196 из 1 196, в том числе 1 148 серверных и 48 клиентских |
-| Ограниченные права | 35 сценариев для каждой из трёх ролей, всего 105 выполнений |
+| EDT и YAxUnit | 1 201 из 1 201, в том числе 1 153 серверных и 48 клиентских |
+| Ограниченные права | 36 сценариев для каждой из трёх ролей, всего 108 выполнений |
 | Установка и компиляция | 1С 8.3.27.2342, чистая БСП 3.1.11.466 |
-| MCP | 22 сценария HTTP, подключение клиента 2.2.0, шесть инструментов |
-| Gemini и DOCX | Чтение на Windows, контроль текста и HTTP-запрос на локальную заглушку |
+| Аудитор кода | Шесть проверок доступа через локальный HTTP-сервис |
+| Чат | Восстановление беседы, названия и черновика |
+| Gemini и DOCX | Текст двух документов Word в запросе на локальный сервер, Windows |
 | Sonar | Quality Gate OK, открытых замечаний в продукте нет |
 
-[Сводка и контрольные суммы](verification/1.9.8/VERIFICATION.json) · [Сверка отчёта](verification/1.9.8/junit-verified.json) · [Описание выпуска](https://github.com/andromanpro/1c-ai-connector/releases/tag/v1.9.8)
+[Сводка и контрольные суммы](verification/1.9.9/VERIFICATION.json) · [Сверка отчёта](verification/1.9.9/junit-verified.json) · [Описание выпуска](https://github.com/andromanpro/1c-ai-connector/releases/tag/v1.9.9)
 
 ## Как запустить
 
 Для обычной работы достаточно [расширения ИИконы](https://github.com/andromanpro/1c-ai-connector). Тестовое расширение устанавливайте только в отдельную базу. Сценарии могут менять данные, создавать задания и при наличии настроенных подключений обращаться к внешним сервисам.
 
 1. Подготовьте изолированную базу, сделайте снимок, отключите внешние уведомления и проверьте настройки моделей.
-2. Для ручного запуска установите [YAxUnit](https://github.com/bia-technologies/yaxunit), [основное расширение](https://github.com/andromanpro/1c-ai-connector/releases/download/v1.9.8/IIkona-1.9.8.cfe) и [тестовое расширение](https://github.com/andromanpro/1c-ai-connector/releases/download/v1.9.8/IIkona-tests-1.9.8.cfe) одного выпуска. В YAxUnit выберите нужные модули. Для прогона из исходников через EDT используйте [план и команду запуска](tools/README-verified-edt.md).
+2. Для ручного запуска установите [YAxUnit](https://github.com/bia-technologies/yaxunit), [основное расширение](https://github.com/andromanpro/1c-ai-connector/releases/download/v1.9.9/IIkona-1.9.9.cfe) и [тестовое расширение](https://github.com/andromanpro/1c-ai-connector/releases/download/v1.9.9/IIkona-tests-1.9.9.cfe) одного выпуска. В YAxUnit выберите нужные модули. Для прогона из исходников через EDT используйте [план и команду запуска](tools/README-verified-edt.md).
 3. Сверьте список выполненных методов и контексты с ожидаемыми. Отдельно проверьте пропуски и ошибки, затем сравните состояние базы со снимком.
 
 Для повторения полного прогона нужны настройки стенда, локальные имитации сервисов и отдельные профили доступа. Установка двух CFE сама по себе эти условия не создаёт.

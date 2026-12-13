@@ -13,6 +13,12 @@ class RoleSelectionTests(unittest.TestCase):
         selected = select_role_cases(plan(name))
         self.assertIn(MODULE + '.' + name, selected)
 
+    def test_manual_title_is_checked_with_limited_access(self):
+        name = "ПервыйВопросСохраняетНазваниеАвтора"
+        self.assertIn(MODULE + "." + name, select_role_cases(plan(name)))
+        with self.assertRaisesRegex(Exception, "Unclassified role case"):
+            select_role_cases(plan("НеизвестныйТест"))
+
     def test_direct_request_register_checks_require_administrator(self):
         admin = ['ИдентификаторЗаданияСохраняетсяВПолеЗапроса',
                  'ПозднееПодтверждениеСохраняетЗаданиеЗавершенногоЗапроса',

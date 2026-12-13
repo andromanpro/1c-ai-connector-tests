@@ -153,7 +153,7 @@ def is_edt_designer_parent(parent, expected_pid):
 
 def edt_process_inventory(mcp):
     import psutil
-    vanished = set()
+    observed_pids = set()
     for attempt in range(6):
         try:
             inventory = mcp.call("get_1c_processes", {}, accept_failure=True, http_timeout=25)
@@ -170,13 +170,16 @@ def edt_process_inventory(mcp):
         match = re.fullmatch(r"Windows process inventory has no command line for PID ([1-9][0-9]*)",
                              str(inventory.get("message", "")))
         if can_retry and match:
-            pid = int(match.group(1))
-            if not psutil.pid_exists(pid):
-                vanished.add(pid)
-        transient = match and len(vanished) == attempt + 1
-        require(can_retry and (attempt < 2 or (transient and attempt < 5)),
+            observed_pids.add(int(match.group(1)))
+        distinct = len(observed_pids) == attempt + 1
+        require(can_retry and (attempt < 2 or (distinct and attempt < 5)),
                 "Cannot verify current EDT processes; inspect the saved inventory receipt")
         time.sleep(0.5 * (attempt + 1))
+        if attempt >= 2:
+            # A process can still be terminating when CIM returns. Recheck the
+            # whole set after waiting and never accept a partial inventory.
+            require(not any(psutil.pid_exists(pid) for pid in observed_pids),
+                    "Cannot verify current EDT processes; inspect the saved inventory receipt")
 
 
 def edt_agent_provider(mcp,config):

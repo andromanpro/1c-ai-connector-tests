@@ -76,6 +76,28 @@ class LaunchTests(unittest.TestCase):
                 edt.edt_process_inventory(mcp)
             self.assertEqual(mcp.call.call_count, 3)
 
+    def test_inventory_rechecks_exiting_processes_after_backoff(self):
+        failed = [{"status": "error", "error_code": "PROCESS_INSPECTION_FAILED", "recoverable": True,
+                   "message": f"Windows process inventory has no command line for PID {pid}"}
+                  for pid in (25100, 17224, 26952)]
+        mcp = Mock()
+        complete = {"processes": [{"pid": 88}]}
+        mcp.call.side_effect = failed + [{"status": "ok", "data": complete}]
+        # The newest PID is still alive at the instant CIM returns.
+        elapsed = []
+        with patch.object(edt.time, "sleep", side_effect=elapsed.append), patch(
+                "psutil.pid_exists", side_effect=lambda pid: len(elapsed) < 3):
+            self.assertEqual(edt.edt_process_inventory(mcp), complete)
+        self.assertEqual(mcp.call.call_count, 4)
+
+        # A previous PID remaining alive must also stop the extended retry.
+        mcp.reset_mock()
+        mcp.call.side_effect = failed + [{"status": "ok", "data": complete}]
+        with patch.object(edt.time, "sleep"), patch("psutil.pid_exists", side_effect=lambda pid: pid == 25100):
+            with self.assertRaises(VerificationError):
+                edt.edt_process_inventory(mcp)
+        self.assertEqual(mcp.call.call_count, 3)
+
     def test_edt_inventory_retries_read_timeout(self):
         timeout = edt.McpReadTimeout("inventory read timed out")
         mcp = Mock()
